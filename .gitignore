@@ -1,0 +1,14 @@
+# Ignore everything outside 766 report & TTHC folders
+/*
+!/.gitignore
+!/README.md
+!/766_DVCQG/
+!/TTHC/
+
+# Temp / Office lock files & caches
+~$*
+*.tmp
+*.log
+.dvcqg*
+__pycache__/
+*.pyc
