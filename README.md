@@ -14,3 +14,4 @@ Kho lưu trữ dữ liệu đối soát Bộ chỉ số 766 từ Cổng DVCQG (`
 - `TTHC/` — Danh mục `233` TTHC xuất từ mục `6.1` và `6.2` trên Cổng DVCQG.
 - `766_DVCQG/scripts/` — Mã nguồn Python tổng hợp & đối soát báo cáo.
 - `766_DVCQG/KINH_NGHIEM_DONG_BO_175_VA_DOI_SOAT_766.md` — **Tài liệu đúc kết kinh nghiệm kỹ thuật & nghiệp vụ** (đồng bộ trục `175`, `--send-dvcqg`, CV `5070/TTDLQG-P4`, giải mã chênh lệch 766 và tối ưu xử lý dữ liệu lớn).
+- `766_DVCQG/HUONG_DAN_KHAI_THAC_API_IGATE_VA_TOKEN.md` — **Hướng dẫn khai thác dữ liệu iGate, lấy/gia hạn Bearer Token & truy vấn trục 175** (SSO Keycloak, MAPI Login, API tìm hồ sơ, phí, TTHC, log `175`, `--sync-by-code` và `--send-dvcqg`).
