@@ -44,6 +44,12 @@ Tài liệu đúc kết toàn bộ kinh nghiệm kỹ thuật và nghiệp vụ 
 
 5. **Tuân thủ Ma trận 10 trạng thái (Phụ lục 2 CV `5070/TTDLQG-P4` & TT `60/2026/TT-BKHCN`)**:
    - Không đẩy tắt bước `TraKetQuaBN` khi hồ sơ chưa hoàn tất bước khởi tạo/tiếp nhận hoặc hồ sơ đã `Dừng xử lý`/`Hủy` trên 1 cửa (`1,412` hồ sơ chưa lên Cổng do dừng/hủy sớm).
+   - **Lỗi kẹt `PENDING_SUBMISSION` (`TT=6`)**: Khi hồ sơ trên Cổng đang ở `PENDING_SUBMISSION`, đẩy trực tiếp `TT=9` hoặc `TraKetQuaBN` (`TT=10`) có thể bị lỗi `"Không thể chuyển trạng thái hồ sơ từ PENDING_SUBMISSION sang COMPLETED/FINISHED"` (như trường hợp `H32.241-260630-0001`). Cần đảm bảo luồng trạng thái chuyển qua bước xử lý (`TT=4`) trước khi đẩy `TT=9` -> nghỉ `10–12s` -> `TT=10` kèm `<DanhSachGiayToKetQua>` thật.
+
+6. **Xử lý hiện tượng *"Đa `HoSoBoSungId` đang mở"* ở hồ sơ `Chờ bổ sung` (`TT=5`)**:
+   - Khi iGate resync nhiều đợt (`20–30/11`), một hồ sơ có thể phát sinh **2–4 `HoSoBoSungId` cùng đang mở**, rải rác cả ở `/logs/completed` và `/logs` live (`--send-dvcqg`). Nếu chỉ hủy 1 ID cuối, Cổng DVCQG vẫn giữ trạng thái quá hạn theo các ID mở còn lại.
+   - **Giải pháp triệt để**: Quét gộp cả `/logs/completed` + `/logs`, hủy **toàn bộ `HoSoBoSungId` đang mở**, nghỉ `15s`, rồi mới gửi 1 gói `TaoYeuCauBoSungHoSoBN` mới với đúng ngày YCBS gốc.
+   - **Cách chọn ngày YCBS gốc cho đa tháng (`T06–T11`)**: Không dùng ngưỡng cứng `< 20261115000000` (vì HS T10–T11 có ngày YCBS gốc hợp lệ sau `15/11`); ưu tiên log `/logs/completed` sớm -> `additionalRequirementDetail.latestAdditionalDate` / `updatedDate` trên iGate -> log `/logs/completed` sớm hơn `latest_nybs`, và tránh lấy ngày giả lập ở `/logs` live đợt `29/11`.
 
 ---
 
@@ -51,7 +57,9 @@ Tài liệu đúc kết toàn bộ kinh nghiệm kỹ thuật và nghiệp vụ 
 
 ### 3.1. Nhóm Tiến độ giải quyết (`1.1`)
 - Nhóm hồ sơ mới đẩy bổ sung đợt `28–29/11` (`11,100` hồ sơ, gồm `10,051` Tự gen XML `ec=0`) dù đã có `ErrorCode=0` trên trục 175 nhưng **vẫn chưa xuất hiện trong file xuất `quantricong` ngày `29/11`** do độ trễ chốt snapshot của Cổng — phải tách riêng thành nhóm `"Vừa ĐB 28–29/11 chờ Cổng chốt"` để không tính nhầm là lỗi không đồng bộ.
-- Tập 1 cửa quá hạn (`6,331` HS) tập trung nhiều ở **`3,000` hồ sơ treo trạng thái `Chờ bổ sung`** và `1,677` HS ngoài kỳ trích xuất `172,690`.
+- Tập 1 cửa quá hạn (`6,331` HS ngày `29/11`, `10,271` toàn Cổng ngày `01/12`) tập trung lớn ở các hồ sơ **`Chờ bổ sung`** bị resync ghi đè ngày mới. Kiểm chứng thực chiến ngày `02/12` (`08h01`) cho thấy sau khi Hủy & Gửi lại ngày YCBS gốc cho `1,202` HS `T06–07/2026` hôm `01/12`, đã có **`1,099 / 1,202` HS (`91.4%`) thoát khỏi danh sách quá hạn** (riêng nhóm ngày gốc `<= Hẹn trả` thoát **`1,077 / 1,100 = 97.9%`**).
+- Sau khi phát hiện và nâng cấp thuật toán hủy **tất cả `HoSoBoSungId` mở**, đợt 2 ngày `02/12` đã xử lý thành công **`2,018 / 2,025` HS (`99.65%`)** cho toàn bộ `T08–11/2026` và `23` HS `T06–07` còn sót (trong đó `1,672` HS hủy `>= 2` HID).
+- Đối với các hồ sơ `Đã hủy` (`TT=7`) / `Dừng xử lý` (`TT=8`) hoặc `Có kết quả` (`TT=9`) / `Đã trả kết quả` (`TT=10`) chưa có `Ngày kết thúc` trên Cổng: có thể dựng XML với mốc thời gian thật trên iGate gửi qua `--send-dvcqg` (đã xử lý thành công `90` HS ngày `01/12` và `H32.241-260630-0001` ngày `02/12`).
 
 ### 3.2. Nhóm Dịch vụ công trực tuyến (`3.1`, `3.2`, `3.3`)
 - Chỉ tiêu `3.3` được quyết định bởi thẻ **`<KenhThucHien>2</KenhThucHien>`** trong gói `KhoiTaoHoSoBN ec=0` (`90,089 / 161,551` dưới 175 vs `83,639 / 176,763` trên Cổng; phần chênh khớp với lô ~10k Tự gen XML mới đẩy).
@@ -70,6 +78,9 @@ Tài liệu đúc kết toàn bộ kinh nghiệm kỹ thuật và nghiệp vụ 
   2. `DongBoThongTinThanhToanDVC` (`ec=0`): xác nhận giao dịch thanh toán, trong đó **`<HinhThucThanhToan>2</HinhThucThanhToan>`** là **Thanh toán trực tuyến** (`9,970 / 12,066` lượt đồng bộ TT là `HT=2`).
 - Điểm nghẽn lớn nhất dưới Tỉnh: **`40,183` hồ sơ có `TongPhi > 0` trên iGate nhưng chưa đồng bộ yêu cầu NVTC lên 175** (chủ yếu do chưa gắn chuẩn biểu phí NVTC trên iGate hoặc nộp trực tiếp tại quầy).
 - Khi tính `6.1` & `6.2` cấp TTHC, **bắt buộc đối chiếu với 2 file mẫu chuẩn `233` TTHC xuất từ Cổng DVCQG** trong thư mục [TTHC/](../TTHC/) thay vì chỉ tính trên tập `104` TTHC của iGate.
+- **Điều kiện tính điểm chỉ tiêu `6.3` (Tỷ lệ hồ sơ thanh toán trực tuyến)**:
+  - **Không bắt buộc TTHC phải nằm trong danh mục `233` TTHC của `6.1`/`6.2`**: Đối chiếu `237,179` HS mẫu số `6.3` trên Cổng cho thấy có **`56,168` HS thuộc `40` TTHC ngoài danh mục `233`** vẫn được Cổng tính mẫu số và **`12,232` HS đạt `X`** (như Đăng ký/Xóa biện pháp bảo đảm, Khai tử, Khai sinh...).
+  - **Chỉ gắn `<DuocThanhToanTrucTuyen>1</DuocThanhToanTrucTuyen>` lúc `KhoiTaoHoSoBN` là chưa đủ**: Thực tế kiểm tra `H32.24.19.07-261128-0023` có `<DuocThanhToanTrucTuyen>1</DuocThanhToanTrucTuyen>` nhưng không gửi NVTC & giao dịch thanh toán nên vẫn bị Cổng chấm **Chưa đạt / Trực tiếp**. Hồ sơ muốn đạt `X` bắt buộc phải có đủ: `TaoYeuCauThucHienNghiaVuTaiChinhBN` (`<Gia> > 0`) + `DongBoThongTinThanhToanDVC`/`DongBoThongTinThanhToanBN` (`<TransactionID>` khác rỗng, khớp `<SessionID>`, `<SoTien> > 0`, **`<HinhThucThanhToan>2</HinhThucThanhToan>`**).
 
 ---
 

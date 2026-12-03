@@ -119,7 +119,7 @@ def is_token_usable(tok: str, buffer_sec: int = 600) -> bool:
   ```
   - Trả về mảng JSON; tổng phí mỗi hồ sơ tính bằng `sum(float(amount or 0) * float(quantity if quantity is not None else 1))` nhóm theo `item["dossier"]["id"]`.
 - **Tra cứu chi tiết 1 hồ sơ đơn lẻ:**
-  - `GET /pa/dossier/{dossier_id}`
+  - **Khuyên dùng (đầy đủ nhất):** `GET /pa/dossier/search?page=0&size=5&spec=page&code-match=<MA_HO_SO>&isAgencySearch=true` — trả đầy đủ `id`, `dossierStatus`, `agency`, `acceptedDate`, `appointmentDate`, `completedDate`, `returnedDate`, `updatedDate`, `accepter`, `additionalRequirementDetail`, `attachment[]`, `extendQNM.tongTien`. *(Lưu ý: `GET /pa/dossier/{dossier_id}` trả HTTP `405 Method Not Allowed` trên gateway hiện hành.)*
   - `GET /pa/dossier-fee-kha/by-dossier/{dossier_id}`
   - `GET /pa/dossier-fee?dossier-id={dossier_id}`
 
@@ -174,11 +174,26 @@ Khi cần rà soát lại các hồ sơ ngoài danh sách `/pa/dossier/search` t
 2. **Đẩy trực tiếp gói XML tự dựng/đã chỉnh sửa (`--send-dvcqg`):**
    - **Endpoint:** `POST https://api.vpub.khanhhoa.gov.vn/integration/dvcqg175/mapi/--send-dvcqg`
    - **Body:** Chuỗi XML hoàn chỉnh (đã đổi `<MessageId>` UUID mới và validate bằng `ET.fromstring`).
-   - **Cảnh báo quan trọng khi tổng hợp báo cáo:** Các giao dịch gửi qua `--send-dvcqg` **KHÔNG tự ghi vào `/integration/dvcqg175/logs/completed`**, do đó khi đối soát dữ liệu 175 bắt buộc phải lưu log kết quả chạy của `--send-dvcqg` và gộp cùng dữ liệu `/logs/completed`.
+   - **Cảnh báo quan trọng khi đối soát log 175:** Các giao dịch gửi qua `--send-dvcqg` **KHÔNG tự ghi vào `/integration/dvcqg175/logs/completed`**, nhưng **CÓ ghi vào bảng hiện hành `/integration/dvcqg175/logs`** với `status=4`, `status175=None` và XML phản hồi (`<ErrorCode>0</ErrorCode>` hoặc `-1`) nằm trong trường `message`. Vì vậy:
+     - Khi tổng hợp báo cáo đối soát diện rộng, cần lưu log kết quả chạy `--send-dvcqg` và gộp cùng `/logs/completed`.
+     - Khi kiểm tra từng hồ sơ (VD xác định mọi `HoSoBoSungId` đang mở), **bắt buộc quét gộp cả `/logs/completed` và `/logs`**, nhận diện thành công theo `status175 == "SUCCESS"` **hoặc** `<ErrorCode>0</ErrorCode>` trong `message`.
+
+### 4.4. Cấu trúc XML chuẩn đã kiểm chứng thực tế qua `--send-dvcqg`
+Tham chiếu đầy đủ schema trong [HTTT_GQ_TTHC_Hệ_thống_Giải_quyết_TTHC_V20260828.docx](./HTTT_GQ_TTHC_H%E1%BB%87_th%E1%BB%91ng_Gi%E1%BA%A3i_quy%E1%BA%BFt_TTHC_V20260828.docx). Mọi gói gửi lên đều bọc trong `<Envelope xmlns="http://dichvucong.gov.vn/api/v1"><Content Id="SignedData"><MessageId>UUID</MessageId><UnitCode>...</UnitCode><Service>...</Service><Data>...</Data></Content></Envelope>`:
+
+- **`HuyYeuCauBoSungHoSoBN` (Hủy YCBS):** `<MaHoSo>`, `<TrangThaiHoSo>4</TrangThaiHoSo>`, `<DanhSachHoSoBoSung>` (`<HoSoBoSungId>`, `<TrangThaiBoSung>2</TrangThaiBoSung>`, `<NgayHuyBoSung>yyyyMMddHHmmss</NgayHuyBoSung>`, `<NguoiYeuCauHuyBoSung>`, `<NoiDungHuyBoSung>`, thông tin cán bộ).
+- **`TaoYeuCauBoSungHoSoBN` (Tạo YCBS theo ngày gốc):** Clone `<Data>` từ log gốc, cấp UUID mới cho `<HoSoBoSungId>`, đặt `<NgayYeuCauBoSung>` về đúng mốc gốc `yyyyMMddHHmmss` và `<TrangThaiBoSung>2</TrangThaiBoSung>`.
+- **`CapNhatTienTrinhXuLyHoSoBN` (`TT=7` Đã hủy / `TT=8` Dừng xử lý / `TT=9` Có kết quả):** `<MaHoSo>`, thông tin người/đơn vị xử lý (`<NguoiXuLy>`, `<SoDinhDanhNguoiXuLy>`, `<PhongBanXuLy>`, `<MaDonViXuLy>`, `<TenDonViXuLy>`), `<ThoiDiemXuLy>`, `<NoiDungXuLy>`, `<TrangThai>`, `<NgayBatDau>`, `<NgayKetThucTheoQuyDinh>`.
+  - Với `TT=7`/`8`: kèm `<ThongTinDungXuLy><LyDoDung>...</LyDoDung><GhiChu/><VanBanTuChoi/></ThongTinDungXuLy>`.
+  - Với `TT=9`: kèm `<ThongTinTra><HinhThuc>0</HinhThuc><NgayHenTra>...</NgayHenTra><ThanhToanLePhi>1</ThanhToanLePhi></ThongTinTra>`.
+- **`TraKetQuaBN` (`TT=10` Đã trả kết quả):** `<MaHoSo>`, thông tin người/đơn vị xử lý, `<NgayTra>`, `<TrangThaiHoSo>10</TrangThaiHoSo>`, `<ThongTinTra>` (có `<NgayKetThucXuLy>`), và các thẻ `<DanhSachGiayToKetQua>` (`<TenGiayTo>`, `<GiayToId>`, `<MaGiayToKetQua>`, `<PhuongThucTaiFile>GET_PUBLIC_URL</PhuongThucTaiFile>`, `<Checksum>`, `<ThuatToanHash>SHA-256</ThuatToanHash>`).
+- **Thanh toán trực tuyến (`TaoYeuCauThucHienNghiaVuTaiChinhBN` -> `DongBoThongTinThanhToanBN`):** Yêu cầu NVTC truyền `<SessionID>` và `<DanhSachLePhi>` (`<Gia> > 0`); gói xác nhận thanh toán truyền `<MaHoSo>`, `<DoiTuongThucHien>`, `<CN_ID>` hoặc `<DN_ID>`, `<ThoiDiemXuLy>`, `<TransactionID>`, `<SessionID>`, **`<HinhThucThanhToan>2</HinhThucThanhToan>`** (`2` = Trực tuyến), `<DanhSachThanhToan>` (`<MaDonVi>`, `<NoiDung>`, `<PhiLePhi>` có `<SoTien> > 0`).
 
 ---
 
 ## 5. Quy tắc vàng khi vận hành & cào dữ liệu
 1. **Cache từng bước ra đĩa (`.json` / `.jsonl`) với atomic replace (`.tmp` -> `os.replace`)** để tránh mất dữ liệu giữa chừng khi chạy hàng trăm nghìn bản ghi.
 2. **Backoff & Retry thông minh:** Chỉ retry với lỗi mạng, HTTP `429`, `5xx`; **ngừng retry ngay** và gọi hàm refresh token nếu gặp HTTP `401/403`.
-3. **Không dùng chung dữ liệu Bộ/Ngành vào tập 1 cửa:** Luôn giữ mã đơn vị (`agency_tree`) và đối chiếu với danh sách `172,690` hồ sơ thực tế của iGate để tách bạch dữ liệu của Tỉnh với dữ liệu Hệ thống tập trung của các Bộ.
+3. **Không dùng chung dữ liệu Bộ/Ngành vào tập 1 cửa:** Luôn giữ mã đơn vị (`agency_tree`) và đối chiếu với danh sách hồ sơ thực tế của iGate để tách bạch dữ liệu của Tỉnh với dữ liệu Hệ thống tập trung của các Bộ.
+4. **Quy chuẩn chạy batch `--send-dvcqg` an toàn:** Luôn chạy qua 3 cổng `--scan` (cache `.jsonl`) -> `--pilot` (`2–4` hồ sơ mẫu, yêu cầu đạt `100%` `200/0`) -> `--batch` (`50` HS/lượt, `sleep(15)` giữa 2 bước nối tiếp, circuit breaker dừng nếu tỷ lệ lỗi batch `> 30%`).
+5. **Thao tác Git trên Windows với tên file dài:** Luôn dùng `git -c core.longpaths=true ...` khi `add`/`commit`/`push` các file báo cáo tiếng Việt dài quá `260` ký tự.
